@@ -25,4 +25,5 @@ celery.conf.update(
     worker_max_tasks_per_child=50,
 )
 
-celery.autodiscover_tasks(["app.tasks"])
+import app.tasks.build_tasks  # noqa
+import app.tasks.monitor_tasks  # noqa

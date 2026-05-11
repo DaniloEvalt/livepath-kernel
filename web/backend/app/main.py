@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import init_db
 from app.routers import agent, builds, cves, dashboard, fleet, patches
+from app.tasks.celery_app import celery  # noqa
 
 
 @asynccontextmanager
