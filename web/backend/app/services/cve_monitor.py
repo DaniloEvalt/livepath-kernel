@@ -73,7 +73,7 @@ class CVEMonitorService:
                     continue
                 seen_in_batch.add(cve_id)
                 pending_cves.append((cve_id, {
-                    "title": title[:512],
+                    "title": f"{cve_id} - {title}"[:512],
                     "description": summary[:4000] if summary else None,
                     "published_at": published,
                     "source_url": link,

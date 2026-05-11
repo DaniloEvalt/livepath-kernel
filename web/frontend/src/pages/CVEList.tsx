@@ -12,6 +12,8 @@ const STATUS_OPTIONS = ["", "new", "analyzing", "patch_available", "patch_applie
 export default function CVEList() {
   const navigate = useNavigate();
   const [cves, setCves] = useState<CVEListItem[]>([]);
+  const [page, setPage] = useState(1);
+  const limit = 50;
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [severity, setSeverity] = useState("");
@@ -24,18 +26,26 @@ export default function CVEList() {
 
   const fetchCVEs = useCallback(async () => {
     setLoading(true);
-    const params: Record<string, string> = {};
+    const params: Record<string, string> = {
+      skip: ((page - 1) * limit).toString(),
+      limit: limit.toString(),
+    };
     if (search) params.search = search;
     if (severity) params.severity = severity;
     if (status) params.status = status;
     const data = await api.listCVEs(params);
     setCves(data);
     setLoading(false);
-  }, [search, severity, status]);
+  }, [search, severity, status, page]);
 
   useEffect(() => {
     fetchCVEs();
   }, [fetchCVEs]);
+
+  // Reset page when filters change
+  useEffect(() => {
+    setPage(1);
+  }, [search, severity, status]);
 
   const stopSevPolling = useCallback(() => {
     if (sevPollRef.current) {
@@ -207,7 +217,36 @@ export default function CVEList() {
             <div className="h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
           </div>
         ) : (
-          <DataTable columns={columns} data={cves} emptyMessage="Nenhuma CVE encontrada para os filtros aplicados." />
+          <>
+            <DataTable 
+              columns={columns} 
+              data={cves} 
+              emptyMessage="Nenhuma CVE encontrada para os filtros aplicados."
+              onRowClick={(row) => window.open(`https://nvd.nist.gov/vuln/detail/${row.cve_id}`, '_blank')}
+            />
+            
+            <div className="flex items-center justify-between border-t border-gray-200/50 dark:border-white/10 pt-4 mt-4">
+              <span className="text-sm text-gray-600 dark:text-gray-400">
+                Página {page}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  className="btn-secondary py-1 px-3"
+                  disabled={page === 1}
+                  onClick={() => setPage(p => Math.max(1, p - 1))}
+                >
+                  Anterior
+                </button>
+                <button
+                  className="btn-secondary py-1 px-3"
+                  disabled={cves.length < limit}
+                  onClick={() => setPage(p => p + 1)}
+                >
+                  Próxima
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>
