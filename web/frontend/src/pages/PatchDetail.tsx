@@ -67,131 +67,156 @@ export default function PatchDetail() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
+        <div className="h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
       </div>
     );
   }
 
   if (!patch) {
     return (
-      <div className="text-center py-12">
-        <p className="text-gray-500 dark:text-gray-400">Patch não encontrado</p>
-        <Link to="/patches" className="btn-secondary mt-4 inline-flex">Voltar</Link>
+      <div className="flex flex-col items-center justify-center h-64 text-center">
+        <span className="text-5xl mb-4">🛸</span>
+        <p className="text-lg font-medium text-gray-500 dark:text-gray-400">Patch não encontrado</p>
+        <Link to="/patches" className="btn-secondary mt-6">Voltar para Patches</Link>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link to="/patches" className="rounded-lg p-2 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
-            <ArrowLeftIcon className="h-5 w-5 text-gray-500 dark:text-gray-400" />
+    <div className="space-y-8 animate-slide-up">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <Link to="/patches" className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/50 dark:bg-slate-800/50 border border-gray-200/50 dark:border-white/10 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 transition-all shadow-sm">
+            <ArrowLeftIcon className="h-5 w-5" />
           </Link>
           <div>
-            <h2 className="text-2xl font-bold text-gray-900 dark:text-white">{patch.name}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400 font-mono">{patch.id.slice(0, 12)}...</p>
+            <h2 className="text-3xl font-display font-bold text-gray-900 dark:text-white tracking-tight">{patch.name}</h2>
+            <p className="mt-1 text-sm font-mono text-brand-600 dark:text-brand-400 bg-brand-50/50 dark:bg-brand-500/10 px-2 py-0.5 rounded-md inline-block border border-brand-500/20">{patch.id.slice(0, 12)}...</p>
           </div>
         </div>
         {["failed", "success"].includes(patch.build_status) && (
           <button className="btn-primary" onClick={handleTriggerBuild} disabled={triggering}>
-            {triggering ? "Iniciando..." : "Rebuild"}
+            {triggering ? "Iniciando..." : "Rebuild Manual"}
           </button>
         )}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="card space-y-3">
-          <h3 className="font-semibold text-gray-900 dark:text-white">Informações</h3>
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <dt className="text-gray-500 dark:text-gray-400">Kernel</dt>
-              <dd className="font-mono text-gray-900 dark:text-gray-100">{patch.kernel_version}</dd>
+      <div className="grid gap-6 md:grid-cols-2">
+        <div className="glass-card p-6 sm:p-8 space-y-6">
+          <div className="flex items-center gap-3 border-b border-gray-200/50 dark:border-white/10 pb-4">
+            <div className="h-8 w-8 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+              <span className="text-lg">ℹ️</span>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500 dark:text-gray-400">Módulo</dt>
-              <dd className="font-mono text-gray-900 dark:text-gray-100">{patch.module_name || "—"}</dd>
+            <h3 className="text-xl font-display font-semibold text-gray-900 dark:text-white">Informações</h3>
+          </div>
+          
+          <dl className="grid grid-cols-1 gap-4">
+            <div className="flex justify-between items-center rounded-lg p-3 bg-white/40 dark:bg-slate-800/40">
+              <dt className="text-sm font-medium text-gray-500 dark:text-slate-400">Kernel Alvo</dt>
+              <dd className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">{patch.kernel_version}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500 dark:text-gray-400">SHA256</dt>
-              <dd className="font-mono text-xs truncate max-w-[200px] text-gray-900 dark:text-gray-100">{patch.module_sha256 || "—"}</dd>
+            <div className="flex justify-between items-center rounded-lg p-3 bg-white/40 dark:bg-slate-800/40">
+              <dt className="text-sm font-medium text-gray-500 dark:text-slate-400">Nome do Módulo</dt>
+              <dd className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">{patch.module_name || "—"}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-gray-500 dark:text-gray-400">Criado em</dt>
-              <dd className="text-gray-900 dark:text-gray-100">{new Date(patch.created_at).toLocaleString("pt-BR")}</dd>
+            <div className="flex justify-between items-center rounded-lg p-3 bg-white/40 dark:bg-slate-800/40">
+              <dt className="text-sm font-medium text-gray-500 dark:text-slate-400">SHA256 Checksum</dt>
+              <dd className="font-mono text-xs font-semibold text-gray-900 dark:text-gray-100 truncate max-w-[200px]" title={patch.module_sha256}>{patch.module_sha256 || "—"}</dd>
             </div>
-            <div className="flex items-center justify-between">
-              <dt className="text-gray-500 dark:text-gray-400">Servidores elegíveis</dt>
-              <dd className="flex items-center gap-1">
-                <ServerStackIcon className="h-4 w-4 text-green-600 dark:text-green-400" />
-                <span className="font-bold text-green-700 dark:text-green-400">{patch.eligible_server_count}</span>
+            <div className="flex justify-between items-center rounded-lg p-3 bg-white/40 dark:bg-slate-800/40">
+              <dt className="text-sm font-medium text-gray-500 dark:text-slate-400">Data de Criação</dt>
+              <dd className="text-sm font-medium text-gray-900 dark:text-gray-100">{new Date(patch.created_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</dd>
+            </div>
+            <div className="flex justify-between items-center rounded-lg p-3 bg-brand-50/50 dark:bg-brand-500/10 border border-brand-500/20">
+              <dt className="text-sm font-medium text-brand-700 dark:text-brand-300">Servidores Elegíveis</dt>
+              <dd className="flex items-center gap-2">
+                <ServerStackIcon className="h-5 w-5 text-brand-600 dark:text-brand-400" />
+                <span className="text-lg font-bold text-brand-700 dark:text-brand-400">{patch.eligible_server_count}</span>
               </dd>
             </div>
           </dl>
         </div>
 
-        <div className="card space-y-4">
-          <h3 className="font-semibold text-gray-900 dark:text-white">Status</h3>
-          <div className="space-y-4">
+        <div className="glass-card p-6 sm:p-8 space-y-6">
+          <div className="flex items-center gap-3 border-b border-gray-200/50 dark:border-white/10 pb-4">
+            <div className="h-8 w-8 rounded-lg bg-green-500/10 flex items-center justify-center text-green-600 dark:text-green-400">
+              <span className="text-lg">📊</span>
+            </div>
+            <h3 className="text-xl font-display font-semibold text-gray-900 dark:text-white">Status Atual</h3>
+          </div>
+          
+          <div className="space-y-8">
             <div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Pipeline de Build</p>
+              <p className="text-sm font-medium text-gray-500 dark:text-slate-400 mb-3">Pipeline de Construção</p>
               <BuildPipeline status={patch.build_status} />
             </div>
-            <div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Pipeline de Validação</p>
+            <div className="border-t border-gray-100 dark:border-white/5 pt-6">
+              <p className="text-sm font-medium text-gray-500 dark:text-slate-400 mb-3">Pipeline de Validação</p>
               <ValidationPipeline status={patch.validation_status} />
             </div>
           </div>
         </div>
       </div>
 
-      <div className="card">
-        <h3 className="font-semibold text-gray-900 dark:text-white mb-3">
-          CVEs incluídas ({patch.cves.length})
-        </h3>
-        <div className="space-y-2">
-          {patch.cves.map((cve) => (
-            <div key={cve.id} className="flex items-center gap-3 rounded-lg border border-gray-100 dark:border-gray-700 p-2.5">
-              <span className="font-mono text-sm font-medium text-brand-700 dark:text-brand-400 w-36">{cve.cve_id}</span>
-              <SeverityBadge severity={cve.severity} />
-              <span className="text-sm text-gray-600 dark:text-gray-300 flex-1 line-clamp-1">{cve.title || "—"}</span>
+      <div className="glass-card p-6 sm:p-8">
+        <div className="flex items-center justify-between mb-6">
+          <h3 className="text-xl font-display font-semibold text-gray-900 dark:text-white">
+            CVEs Inclusas <span className="text-sm font-medium bg-brand-100 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300 py-1 px-3 rounded-full ml-2">{patch.cves.length}</span>
+          </h3>
+        </div>
+        
+        <div className="space-y-3">
+          {patch.cves.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-8">
+              <span className="text-3xl mb-2">🛡️</span>
+              <p className="text-sm font-medium text-gray-400 dark:text-slate-500">Nenhuma CVE vinculada a este patch</p>
             </div>
-          ))}
-          {patch.cves.length === 0 && (
-            <p className="text-sm text-gray-400 dark:text-gray-500">Nenhuma CVE vinculada</p>
+          ) : (
+            patch.cves.map((cve) => (
+              <div key={cve.id} className="group flex items-center gap-4 rounded-xl border border-gray-200/50 dark:border-white/10 bg-white/40 dark:bg-slate-800/40 p-4 transition-all hover:bg-white dark:hover:bg-slate-700/50 hover:shadow-sm">
+                <span className="font-mono text-sm font-bold text-brand-600 dark:text-brand-400 w-36 shrink-0">{cve.cve_id}</span>
+                <SeverityBadge severity={cve.severity} />
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-300 flex-1 truncate">{cve.title || "Sem título"}</span>
+              </div>
+            ))
           )}
         </div>
       </div>
 
-      <div className="card">
-        <h3 className="font-semibold text-gray-900 dark:text-white mb-4">Builds</h3>
+      <div className="glass-card p-6 sm:p-8">
+        <h3 className="text-xl font-display font-semibold text-gray-900 dark:text-white mb-6">Histórico de Builds</h3>
         {patch.builds.length === 0 ? (
-          <p className="text-sm text-gray-400 dark:text-gray-500">Nenhum build registrado.</p>
+          <div className="flex flex-col items-center justify-center py-10">
+            <span className="text-4xl mb-3">⚙️</span>
+            <p className="text-sm font-medium text-gray-400 dark:text-slate-500">Nenhum build registrado.</p>
+          </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-6">
             {patch.builds.map((build: BuildItem) => (
-              <div key={build.id} className="rounded-lg border border-gray-200 dark:border-gray-700 p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-3">
+              <div key={build.id} className="rounded-2xl border border-gray-200/80 dark:border-white/10 bg-white/50 dark:bg-slate-800/50 p-5 transition-all">
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-4 border-b border-gray-100 dark:border-white/5 pb-4">
+                  <div className="flex items-center gap-4">
                     <StatusBadge status={build.status} />
-                    <span className="text-xs font-mono text-gray-500 dark:text-gray-400">{build.id.slice(0, 12)}</span>
-                    <span className="text-xs text-gray-400 dark:text-gray-500">
-                      {build.trigger === "auto" ? "automático" : "manual"}
-                    </span>
+                    <div className="flex flex-col">
+                      <span className="text-xs font-mono font-bold text-gray-700 dark:text-gray-300">{build.id.slice(0, 12)}</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-slate-500 mt-0.5">
+                        {build.trigger === "auto" ? "Automático" : "Manual"}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-3">
                     {build.status === "failed" && (
                       <button
-                        className="btn-secondary text-xs py-1 px-2"
+                        className="btn-secondary text-xs py-1.5 px-3"
                         onClick={() => handleRetry(build.id)}
                         disabled={retrying === build.id}
                       >
-                        <ArrowPathIcon className="h-3.5 w-3.5 mr-1" />
-                        {retrying === build.id ? "Retentando..." : "Retry"}
+                        <ArrowPathIcon className={`h-3.5 w-3.5 mr-1.5 ${retrying === build.id ? "animate-spin" : ""}`} />
+                        {retrying === build.id ? "Retentando..." : "Retry Build"}
                       </button>
                     )}
                     {autoRefresh && ["queued", "building", "validating"].includes(build.status) && (
-                      <span className="flex items-center gap-1 text-xs text-brand-600 dark:text-brand-400">
+                      <span className="flex items-center gap-2 text-xs font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/10 px-3 py-1.5 rounded-lg">
                         <div className="h-2 w-2 animate-pulse rounded-full bg-brand-500" />
                         Atualizando...
                       </span>
@@ -199,19 +224,28 @@ export default function PatchDetail() {
                   </div>
                 </div>
 
-                <div className="text-xs text-gray-400 dark:text-gray-500 flex gap-4 mb-3">
-                  <span>Início: {build.started_at ? new Date(build.started_at).toLocaleString("pt-BR") : "—"}</span>
-                  <span>Fim: {build.finished_at ? new Date(build.finished_at).toLocaleString("pt-BR") : "—"}</span>
+                <div className="flex gap-8 text-xs font-medium text-gray-500 dark:text-slate-400 mb-4 bg-white/40 dark:bg-slate-900/40 p-3 rounded-lg border border-white/5">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] uppercase tracking-wider text-gray-400">Início</span>
+                    <span className="text-gray-800 dark:text-gray-200">{build.started_at ? new Date(build.started_at).toLocaleString("pt-BR") : "—"}</span>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] uppercase tracking-wider text-gray-400">Fim</span>
+                    <span className="text-gray-800 dark:text-gray-200">{build.finished_at ? new Date(build.finished_at).toLocaleString("pt-BR") : "—"}</span>
+                  </div>
                 </div>
 
                 {build.logs && (
-                  <details className="mt-2">
-                    <summary className="cursor-pointer text-xs font-medium text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300">
-                      Ver Logs
+                  <details className="mt-4 group">
+                    <summary className="cursor-pointer text-sm font-semibold text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 flex items-center gap-2 select-none">
+                      <span className="transition-transform duration-200 group-open:rotate-90">▶</span>
+                      Visualizar Logs do Build
                     </summary>
-                    <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-gray-900 p-4 text-xs text-green-400 font-mono whitespace-pre-wrap">
-                      {build.logs}
-                    </pre>
+                    <div className="mt-4 p-1 rounded-xl bg-gradient-to-br from-slate-800 to-slate-900 shadow-inner">
+                      <pre className="max-h-[500px] overflow-auto rounded-lg p-5 text-xs text-emerald-400 font-mono whitespace-pre-wrap leading-relaxed custom-scrollbar">
+                        {build.logs}
+                      </pre>
+                    </div>
                   </details>
                 )}
               </div>

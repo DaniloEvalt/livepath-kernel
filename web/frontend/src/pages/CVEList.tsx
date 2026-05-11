@@ -71,13 +71,13 @@ export default function CVEList() {
     {
       header: "CVE ID",
       accessor: (row: CVEListItem) => (
-        <span className="font-mono text-sm font-medium text-brand-700 dark:text-brand-400">{row.cve_id}</span>
+        <span className="font-mono text-sm font-bold text-brand-600 dark:text-brand-400">{row.cve_id}</span>
       ),
     },
     {
       header: "Título",
       accessor: (row: CVEListItem) => (
-        <span className="text-sm text-gray-700 dark:text-gray-300 line-clamp-1">{row.title || "—"}</span>
+        <span className="text-sm font-medium text-gray-700 dark:text-gray-300 line-clamp-1">{row.title || "—"}</span>
       ),
     },
     {
@@ -91,20 +91,20 @@ export default function CVEList() {
     {
       header: "Publicado",
       accessor: (row: CVEListItem) =>
-        row.published_at ? new Date(row.published_at).toLocaleDateString("pt-BR") : "—",
+        row.published_at ? <span className="text-gray-500 dark:text-slate-400">{new Date(row.published_at).toLocaleDateString("pt-BR")}</span> : "—",
     },
   ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-8 animate-slide-up">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">CVEs de Kernel</h2>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Vulnerabilidades monitoradas</p>
+          <h2 className="text-3xl font-display font-bold text-gray-900 dark:text-white tracking-tight">CVEs de Kernel</h2>
+          <p className="mt-1 text-sm font-medium text-gray-500 dark:text-slate-400">Gerenciamento e monitoramento de vulnerabilidades</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
-            className="btn-secondary flex items-center gap-2"
+            className="btn-secondary"
             onClick={async () => {
               setSyncing(true);
               setSyncMsg("");
@@ -124,11 +124,11 @@ export default function CVEList() {
             }}
             disabled={syncing}
           >
-            <ArrowPathIcon className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+            <ArrowPathIcon className={`h-4 w-4 mr-2 ${syncing ? "animate-spin" : ""}`} />
             {syncing ? "Sincronizando..." : "Sincronizar CVEs"}
           </button>
           <button
-            className="btn-secondary flex items-center gap-2 text-xs"
+            className="btn-secondary"
             onClick={async () => {
               setSyncingSev(true);
               setSyncMsg("");
@@ -145,7 +145,7 @@ export default function CVEList() {
             }}
             disabled={syncingSev}
           >
-            <ArrowPathIcon className={`h-4 w-4 ${syncingSev ? "animate-spin" : ""}`} />
+            <ArrowPathIcon className={`h-4 w-4 mr-2 ${syncingSev ? "animate-spin" : ""}`} />
             {syncingSev ? sevProgress : "Atualizar Severidades"}
           </button>
           <button className="btn-primary" onClick={() => navigate("/patches/new")}>
@@ -155,54 +155,61 @@ export default function CVEList() {
       </div>
 
       {syncMsg && (
-        <div className="rounded-lg border border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-900/30 px-4 py-3 text-sm text-brand-700 dark:text-brand-300">
+        <div className="rounded-xl border border-brand-200/50 dark:border-brand-500/20 bg-brand-50/50 dark:bg-brand-500/10 px-4 py-3 text-sm font-medium text-brand-700 dark:text-brand-300 animate-fade-in backdrop-blur-sm">
           {syncMsg}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px] max-w-md">
-          <MagnifyingGlassIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Buscar CVE ID..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 py-2 pl-9 pr-3 text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-          />
+      <div className="glass-card p-4 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[200px]">
+            <MagnifyingGlassIcon className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Buscar CVE ID..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full rounded-xl border border-gray-200/80 dark:border-white/10 bg-white/50 dark:bg-slate-800/50 py-2.5 pl-10 pr-4 text-sm font-medium text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 transition-all"
+            />
+          </div>
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="relative w-full sm:w-48">
+              <FunnelIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              <select
+                value={severity}
+                onChange={(e) => setSeverity(e.target.value)}
+                className="w-full appearance-none rounded-xl border border-gray-200/80 dark:border-white/10 bg-white/50 dark:bg-slate-800/50 py-2.5 pl-9 pr-8 text-sm font-medium text-gray-700 dark:text-gray-200 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 transition-all"
+              >
+                <option value="">Todas severidades</option>
+                {SEVERITY_OPTIONS.filter(Boolean).map((s) => (
+                  <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="relative w-full sm:w-48">
+              <FunnelIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                className="w-full appearance-none rounded-xl border border-gray-200/80 dark:border-white/10 bg-white/50 dark:bg-slate-800/50 py-2.5 pl-9 pr-8 text-sm font-medium text-gray-700 dark:text-gray-200 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 transition-all"
+              >
+                <option value="">Todos status</option>
+                {STATUS_OPTIONS.filter(Boolean).map((s) => (
+                  <option key={s} value={s}>{s.replace(/_/g, " ")}</option>
+                ))}
+              </select>
+            </div>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <FunnelIcon className="h-4 w-4 text-gray-400" />
-          <select
-            value={severity}
-            onChange={(e) => setSeverity(e.target.value)}
-            className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 py-2 px-3 text-sm text-gray-700 dark:text-gray-200 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-          >
-            <option value="">Todas severidades</option>
-            {SEVERITY_OPTIONS.filter(Boolean).map((s) => (
-              <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
-            ))}
-          </select>
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 py-2 px-3 text-sm text-gray-700 dark:text-gray-200 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-          >
-            <option value="">Todos status</option>
-            {STATUS_OPTIONS.filter(Boolean).map((s) => (
-              <option key={s} value={s}>{s.replace(/_/g, " ")}</option>
-            ))}
-          </select>
-        </div>
-      </div>
 
-      {loading ? (
-        <div className="flex justify-center py-12">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
-        </div>
-      ) : (
-        <DataTable columns={columns} data={cves} emptyMessage="Nenhuma CVE encontrada" />
-      )}
+        {loading ? (
+          <div className="flex justify-center py-16">
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
+          </div>
+        ) : (
+          <DataTable columns={columns} data={cves} emptyMessage="Nenhuma CVE encontrada para os filtros aplicados." />
+        )}
+      </div>
     </div>
   );
 }

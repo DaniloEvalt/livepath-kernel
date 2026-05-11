@@ -15,18 +15,25 @@ export default function App() {
 
   return (
     <ThemeContext.Provider value={themeState}>
-      <div className="flex min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors">
+      <div className="flex min-h-screen w-full relative overflow-hidden bg-slate-50 dark:bg-slate-900 transition-colors duration-300">
+        {/* Background Gradients */}
+        <div className="absolute top-0 -left-4 w-96 h-96 bg-brand-400 rounded-full mix-blend-multiply filter blur-[128px] opacity-20 dark:opacity-10 animate-pulse-slow"></div>
+        <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-400 rounded-full mix-blend-multiply filter blur-[128px] opacity-20 dark:opacity-10 animate-pulse-slow" style={{ animationDelay: '2s' }}></div>
+        <div className="absolute -bottom-32 left-1/3 w-96 h-96 bg-blue-400 rounded-full mix-blend-multiply filter blur-[128px] opacity-20 dark:opacity-10 animate-pulse-slow" style={{ animationDelay: '4s' }}></div>
+
         <Sidebar />
-        <main className="ml-64 flex-1 p-6 lg:p-8">
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/cves" element={<CVEList />} />
-            <Route path="/patches" element={<PatchList />} />
-            <Route path="/patches/new" element={<CumulativePatchCreate />} />
-            <Route path="/patches/:id" element={<PatchDetail />} />
-            <Route path="/builds" element={<BuildLog />} />
-            <Route path="/fleet" element={<FleetView />} />
-          </Routes>
+        <main className="ml-64 flex-1 p-8 lg:p-10 z-10 animate-fade-in relative h-screen overflow-y-auto">
+          <div className="max-w-7xl mx-auto">
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/cves" element={<CVEList />} />
+              <Route path="/patches" element={<PatchList />} />
+              <Route path="/patches/new" element={<CumulativePatchCreate />} />
+              <Route path="/patches/:id" element={<PatchDetail />} />
+              <Route path="/builds" element={<BuildLog />} />
+              <Route path="/fleet" element={<FleetView />} />
+            </Routes>
+          </div>
         </main>
       </div>
     </ThemeContext.Provider>

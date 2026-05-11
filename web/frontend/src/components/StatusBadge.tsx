@@ -1,31 +1,31 @@
 import clsx from "clsx";
 
 const STATUS_COLORS: Record<string, string> = {
-  queued: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300",
-  building: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300",
-  validating: "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300",
-  success: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
-  failed: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
-  new: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300",
-  analyzing: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300",
-  patch_available: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
-  patch_applied: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
-  ignored: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400",
-  pending: "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300",
-  smoke_pass: "bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300",
-  functional_pass: "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300",
-  stress_pass: "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300",
-  all_pass: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
-  healthy: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
-  degraded: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300",
-  unreachable: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
-  unknown: "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300",
-  in_progress: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300",
-  canary: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
-  early_adopters: "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300",
-  production_wave1: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300",
-  production_wave2: "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300",
-  production_final: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
+  queued: "bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400",
+  building: "bg-indigo-500/10 text-indigo-700 border-indigo-500/20 dark:text-indigo-400",
+  validating: "bg-purple-500/10 text-purple-700 border-purple-500/20 dark:text-purple-400",
+  success: "bg-green-500/10 text-green-700 border-green-500/20 dark:text-green-400",
+  failed: "bg-red-500/10 text-red-700 border-red-500/20 dark:text-red-400",
+  new: "bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400",
+  analyzing: "bg-yellow-500/10 text-yellow-700 border-yellow-500/20 dark:text-yellow-400",
+  patch_available: "bg-green-500/10 text-green-700 border-green-500/20 dark:text-green-400",
+  patch_applied: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:text-emerald-400",
+  ignored: "bg-gray-500/10 text-gray-600 border-gray-500/20 dark:text-gray-400",
+  pending: "bg-slate-500/10 text-slate-700 border-slate-500/20 dark:text-slate-400",
+  smoke_pass: "bg-teal-500/10 text-teal-700 border-teal-500/20 dark:text-teal-400",
+  functional_pass: "bg-cyan-500/10 text-cyan-700 border-cyan-500/20 dark:text-cyan-400",
+  stress_pass: "bg-sky-500/10 text-sky-700 border-sky-500/20 dark:text-sky-400",
+  all_pass: "bg-green-500/10 text-green-700 border-green-500/20 dark:text-green-400",
+  healthy: "bg-green-500/10 text-green-700 border-green-500/20 dark:text-green-400",
+  degraded: "bg-yellow-500/10 text-yellow-700 border-yellow-500/20 dark:text-yellow-400",
+  unreachable: "bg-red-500/10 text-red-700 border-red-500/20 dark:text-red-400",
+  unknown: "bg-gray-500/10 text-gray-700 border-gray-500/20 dark:text-gray-400",
+  in_progress: "bg-brand-500/10 text-brand-700 border-brand-500/20 dark:text-brand-400",
+  canary: "bg-amber-500/10 text-amber-700 border-amber-500/20 dark:text-amber-400",
+  early_adopters: "bg-orange-500/10 text-orange-700 border-orange-500/20 dark:text-orange-400",
+  production_wave1: "bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400",
+  production_wave2: "bg-cyan-500/10 text-cyan-700 border-cyan-500/20 dark:text-cyan-400",
+  production_final: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:text-emerald-400",
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -43,8 +43,9 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 export default function StatusBadge({ status }: { status: string }) {
+  const colorClass = STATUS_COLORS[status] ?? "bg-gray-500/10 text-gray-700 border-gray-500/20 dark:text-gray-400";
   return (
-    <span className={clsx("badge", STATUS_COLORS[status] ?? "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300")}>
+    <span className={clsx("badge border", colorClass)}>
       {STATUS_LABELS[status] ?? status.replace(/_/g, " ")}
     </span>
   );

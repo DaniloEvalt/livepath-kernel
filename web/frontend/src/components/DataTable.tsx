@@ -18,36 +18,39 @@ export default function DataTable<T extends { id?: string }>({
   emptyMessage = "Nenhum registro encontrado",
 }: DataTableProps<T>) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-      <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-        <thead className="bg-gray-50 dark:bg-gray-800">
+    <div className="overflow-x-auto rounded-2xl glass-card">
+      <table className="min-w-full divide-y divide-gray-200/50 dark:divide-white/5">
+        <thead className="bg-gray-50/50 dark:bg-slate-800/50 backdrop-blur-sm">
           <tr>
             {columns.map((col, i) => (
               <th
                 key={i}
-                className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400"
+                className="px-6 py-4 text-left text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400"
               >
                 {col.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100 dark:divide-gray-700 bg-white dark:bg-gray-800/50">
+        <tbody className="divide-y divide-gray-100 dark:divide-white/5 bg-white/40 dark:bg-slate-800/40">
           {data.length === 0 ? (
             <tr>
-              <td colSpan={columns.length} className="px-4 py-8 text-center text-sm text-gray-400 dark:text-gray-500">
-                {emptyMessage}
+              <td colSpan={columns.length} className="px-6 py-12 text-center text-sm font-medium text-gray-400 dark:text-slate-500">
+                <div className="flex flex-col items-center justify-center space-y-2">
+                  <span className="text-2xl">📭</span>
+                  <span>{emptyMessage}</span>
+                </div>
               </td>
             </tr>
           ) : (
             data.map((row, rowIdx) => (
               <tr
                 key={row.id ?? rowIdx}
-                className={onRowClick ? "cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors" : ""}
+                className={onRowClick ? "cursor-pointer group hover:bg-white/80 dark:hover:bg-slate-700/50 transition-colors duration-200" : "hover:bg-white/60 dark:hover:bg-slate-700/30 transition-colors duration-200"}
                 onClick={() => onRowClick?.(row)}
               >
                 {columns.map((col, colIdx) => (
-                  <td key={colIdx} className={`px-4 py-3 text-sm text-gray-700 dark:text-gray-300 ${col.className ?? ""}`}>
+                  <td key={colIdx} className={`px-6 py-4 text-sm font-medium text-gray-700 dark:text-slate-300 ${col.className ?? ""}`}>
                     {typeof col.accessor === "function"
                       ? col.accessor(row)
                       : (row[col.accessor] as React.ReactNode)}
