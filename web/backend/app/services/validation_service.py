@@ -14,15 +14,16 @@ class ValidationService:
     def __init__(self):
         self.host = settings.VALIDATION_VM_HOST
         self.user = settings.VALIDATION_VM_USER
-        self.password = settings.VALIDATION_VM_PASSWORD
 
     def _get_ssh_client(self) -> paramiko.SSHClient:
         client = paramiko.SSHClient()
+        # WARNING: AutoAddPolicy is vulnerable to MITM attacks.
+        # In a production environment, this should be changed to RejectPolicy
+        # and a known_hosts file should be provided.
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         client.connect(
             hostname=self.host,
             username=self.user,
-            password=self.password if self.password else None,
             timeout=30,
         )
         return client
@@ -73,7 +74,7 @@ class ValidationService:
         logs += "\n--- Level 1: Smoke Test ---\n"
         out, err, rc = self._run_ssh(
             client,
-            f'echo "{self.password}" | sudo -S insmod {remote_module} 2>&1',
+            f'sudo insmod {remote_module} 2>&1',
         )
         logs += out + err
         if rc != 0:
@@ -106,7 +107,7 @@ class ValidationService:
         logs += "\n--- Level 3: Stress Test ---\n"
         out, err, rc = self._run_ssh(
             client,
-            f'echo "{self.password}" | sudo -S stress-ng --cpu 2 --vm 1 --timeout 30s 2>&1',
+            f'sudo stress-ng --cpu 2 --vm 1 --timeout 30s 2>&1',
             timeout=120,
         )
         logs += out + err
@@ -133,7 +134,7 @@ class ValidationService:
         module_name = os.path.basename(module_path).replace(".ko", "")
         out, err, rc = self._run_ssh(
             client,
-            f'echo "{self.password}" | sudo -S bash -c "echo 0 > /sys/kernel/livepatch/{module_name}/enabled 2>/dev/null; sleep 2; rmmod {module_name} 2>&1"',
+            f'sudo bash -c "echo 0 > /sys/kernel/livepatch/{module_name}/enabled 2>/dev/null; sleep 2; rmmod {module_name} 2>&1"',
         )
         logs += out + err
         logs += "[cleanup] Module unloaded\n"

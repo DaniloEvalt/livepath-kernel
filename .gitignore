@@ -3,6 +3,11 @@ artifacts/
 *.ko
 *.deb
 
+# Environment variables
+.env
+.env.*
+*.env
+
 # Chaves privadas (NUNCA commitar)
 signing/keys/*.priv
 signing/keys/*.pem
