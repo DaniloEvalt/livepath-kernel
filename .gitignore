@@ -1,0 +1,52 @@
+# Artefatos de build
+artifacts/
+*.ko
+*.deb
+
+# Chaves privadas (NUNCA commitar)
+signing/keys/*.priv
+signing/keys/*.pem
+signing/keys/*.key
+*.priv
+*.pem
+
+# Vagrant
+vagrant/.vagrant/
+vagrant/*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Docker
+docker/build-cache/
+
+# Ansible
+ansible/*.retry
+/tmp/ansible-*
+
+# Monitoramento (dados persistidos)
+monitoring/prometheus_data/
+monitoring/grafana_data/
+monitoring/alertmanager_data/
+
+# Aptly
+apt-repo/db/
+apt-repo/pool/
+apt-repo/public/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+/opt/livepatch/

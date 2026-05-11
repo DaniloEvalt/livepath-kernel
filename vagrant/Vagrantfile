@@ -1,0 +1,85 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+#
+# VM descartável para validação de livepatches
+# Uso: LIVEPATCH_MODULE=/path/to/module.ko vagrant up
+
+LIVEPATCH_MODULE = ENV["LIVEPATCH_MODULE"] || ""
+LIVEPATCH_MODULE_NAME = File.basename(LIVEPATCH_MODULE, ".ko") rescue ""
+VM_MEMORY = ENV["VM_MEMORY"] || "2048"
+VM_CPUS = ENV["VM_CPUS"] || "2"
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "ubuntu/jammy64"
+  config.vm.hostname = "livepatch-test"
+
+  config.vm.provider "virtualbox" do |vb|
+    vb.memory = VM_MEMORY
+    vb.cpus = VM_CPUS
+    vb.name = "livepatch-validation"
+    vb.customize ["modifyvm", :id, "--nested-hw-virt", "on"]
+  end
+
+  config.vm.provider "libvirt" do |lv|
+    lv.memory = VM_MEMORY.to_i
+    lv.cpus = VM_CPUS.to_i
+    lv.nested = true
+  end
+
+  if LIVEPATCH_MODULE != "" && File.exist?(LIVEPATCH_MODULE)
+    config.vm.synced_folder File.dirname(LIVEPATCH_MODULE), "/vagrant_artifacts", type: "rsync"
+  end
+
+  config.vm.synced_folder "../tests", "/vagrant_tests", type: "rsync"
+
+  config.vm.provision "shell", inline: <<-SHELL
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+
+    apt-get update -qq
+    apt-get install -y -qq kpatch stress-ng sysbench fio kmod
+
+    echo "=== Kernel info ==="
+    uname -a
+    grep CONFIG_LIVEPATCH /boot/config-$(uname -r) || echo "LIVEPATCH config not found"
+
+    echo "=== VM provisionada com sucesso ==="
+  SHELL
+
+  if LIVEPATCH_MODULE != ""
+    config.vm.provision "shell", inline: <<-SHELL
+      set -e
+      MODULE_FILE="/vagrant_artifacts/#{File.basename(LIVEPATCH_MODULE)}"
+      MODULE_NAME="#{LIVEPATCH_MODULE_NAME}"
+
+      if [[ ! -f "$MODULE_FILE" ]]; then
+        echo "ERROR: Módulo não encontrado: $MODULE_FILE"
+        exit 1
+      fi
+
+      echo "=== Carregando livepatch module ==="
+      cp "$MODULE_FILE" /tmp/
+      insmod "/tmp/$(basename $MODULE_FILE)"
+
+      echo "=== Verificando livepatch ==="
+      if [[ -d /sys/kernel/livepatch ]]; then
+        for patch_dir in /sys/kernel/livepatch/*/; do
+          echo "Patch: $(basename $patch_dir)"
+          echo "  enabled: $(cat ${patch_dir}enabled 2>/dev/null)"
+          echo "  transition: $(cat ${patch_dir}transition 2>/dev/null)"
+        done
+      fi
+
+      lsmod | grep livepatch
+      kpatch list 2>/dev/null || true
+
+      echo "=== Executando testes ==="
+      /vagrant_tests/validate-livepatch.sh "/tmp/$(basename $MODULE_FILE)"
+
+      echo "=== Descarregando módulo ==="
+      rmmod "$MODULE_NAME" 2>/dev/null || echo "WARN: rmmod falhou"
+
+      echo "=== Validação concluída ==="
+    SHELL
+  end
+end

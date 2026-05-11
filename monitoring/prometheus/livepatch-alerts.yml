@@ -1,0 +1,131 @@
+# Alertas Prometheus para monitoramento de livepatches
+# Copie para /etc/prometheus/rules/livepatch-alerts.yml
+
+groups:
+  - name: livepatch-health
+    interval: 60s
+    rules:
+      # Alerta quando um livepatch não está habilitado (enabled != 1)
+      - alert: LivepatchNotEnabled
+        expr: livepatch_applied == 0
+        for: 5m
+        labels:
+          severity: warning
+          team: infra
+        annotations:
+          summary: "Livepatch não aplicado em {{ $labels.instance }}"
+          description: >
+            O host {{ $labels.instance }} não possui o livepatch
+            {{ $labels.cve }} aplicado. Kernel: {{ $labels.kernel }}.
+
+      # Alerta quando nenhum patch está carregado mas deveria estar
+      - alert: LivepatchLoadedCountZero
+        expr: livepatch_loaded_count == 0
+        for: 10m
+        labels:
+          severity: warning
+          team: infra
+        annotations:
+          summary: "Nenhum livepatch carregado em {{ $labels.instance }}"
+          description: >
+            O host {{ $labels.instance }} não possui nenhum livepatch
+            carregado. Verifique se o deploy foi executado corretamente.
+
+      # Alerta quando o kernel não suporta livepatch
+      - alert: LivepatchKernelUnsupported
+        expr: livepatch_kernel_supported == 0
+        for: 1h
+        labels:
+          severity: info
+          team: infra
+        annotations:
+          summary: "Kernel sem suporte a livepatch em {{ $labels.instance }}"
+          description: >
+            O kernel em {{ $labels.instance }} não possui CONFIG_LIVEPATCH=y.
+            Considere atualizar o kernel ou recompilar com suporte a livepatch.
+
+      # Alerta quando métricas de livepatch estão desatualizadas
+      - alert: LivepatchMetricsStale
+        expr: (time() - livepatch_last_check_timestamp_seconds) > 600
+        for: 15m
+        labels:
+          severity: warning
+          team: infra
+        annotations:
+          summary: "Métricas de livepatch desatualizadas em {{ $labels.instance }}"
+          description: >
+            As métricas de livepatch em {{ $labels.instance }} não são
+            atualizadas há mais de 10 minutos. Verifique o cron job
+            do livepatch-metrics-exporter.sh.
+
+  - name: livepatch-deployment
+    interval: 30s
+    rules:
+      # Alerta quando deploy de livepatch falha (rollback executado)
+      - alert: LivepatchDeployFailed
+        expr: increase(livepatch_deploy_rollback_total[1h]) > 0
+        for: 0s
+        labels:
+          severity: critical
+          team: infra
+        annotations:
+          summary: "Rollback de livepatch executado"
+          description: >
+            Um rollback de livepatch foi executado na última hora.
+            Verifique os logs de deploy em /var/log/livepatch/.
+
+      # Alerta quando % de hosts com patch aplicado é baixo
+      - alert: LivepatchCoveragelow
+        expr: >
+          (count(livepatch_applied == 1) / count(livepatch_kernel_supported == 1)) < 0.9
+        for: 24h
+        labels:
+          severity: warning
+          team: infra
+        annotations:
+          summary: "Cobertura de livepatch abaixo de 90%"
+          description: >
+            Menos de 90% dos hosts com suporte a livepatch possuem
+            o patch aplicado. Verifique o progresso do rollout.
+
+  - name: kernel-health
+    interval: 60s
+    rules:
+      # Alerta em caso de kernel panic/oops
+      - alert: KernelDmesgErrors
+        expr: increase(node_vmstat_oom_kill[5m]) > 0
+        for: 0s
+        labels:
+          severity: critical
+          team: infra
+        annotations:
+          summary: "OOM kill detectado em {{ $labels.instance }}"
+          description: >
+            Foram detectados OOM kills em {{ $labels.instance }}.
+            Pode estar relacionado a um livepatch recém-aplicado.
+
+      # CPU steal time alto (pode indicar problema com livepatch)
+      - alert: HighCPUStealTime
+        expr: rate(node_cpu_seconds_total{mode="steal"}[5m]) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          team: infra
+        annotations:
+          summary: "CPU steal time alto em {{ $labels.instance }}"
+          description: >
+            CPU steal time acima de 10% em {{ $labels.instance }}.
+            Verifique se um livepatch recente está causando overhead.
+
+      # Load average alto
+      - alert: HighLoadAverage
+        expr: node_load15 / count without(cpu, mode) (node_cpu_seconds_total{mode="idle"}) > 2
+        for: 15m
+        labels:
+          severity: warning
+          team: infra
+        annotations:
+          summary: "Load average alto em {{ $labels.instance }}"
+          description: >
+            Load average (15min) está acima de 2x o número de CPUs
+            em {{ $labels.instance }}. Correlacione com deploys recentes.

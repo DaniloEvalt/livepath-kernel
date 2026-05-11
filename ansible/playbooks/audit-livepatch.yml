@@ -1,0 +1,65 @@
+---
+# Auditoria: verificar status dos livepatches em toda a fleet
+#
+# Uso:
+#   ansible-playbook playbooks/audit-livepatch.yml -l livepatch_all
+
+- name: Audit Livepatch Status
+  hosts: "{{ target_hosts | default('livepatch_all') }}"
+  become: true
+  gather_facts: true
+  serial: "{{ audit_batch | default('50') }}"
+
+  tasks:
+    - name: Coletar versão do kernel
+      command: uname -r
+      register: kernel_version
+      changed_when: false
+
+    - name: Verificar suporte livepatch
+      shell: grep -c CONFIG_LIVEPATCH=y /boot/config-{{ kernel_version.stdout }} 2>/dev/null || echo "0"
+      register: livepatch_support
+      changed_when: false
+
+    - name: Listar patches carregados
+      command: kpatch list
+      register: kpatch_list
+      changed_when: false
+      failed_when: false
+
+    - name: Verificar sysfs livepatch
+      shell: |
+        if [[ -d /sys/kernel/livepatch ]]; then
+          for dir in /sys/kernel/livepatch/*/; do
+            echo "$(basename $dir): enabled=$(cat ${dir}enabled 2>/dev/null) transition=$(cat ${dir}transition 2>/dev/null)"
+          done
+        else
+          echo "nenhum"
+        fi
+      register: sysfs_status
+      changed_when: false
+
+    - name: Coletar uptime
+      command: uptime -p
+      register: uptime_info
+      changed_when: false
+
+    - name: Gerar relatório do host
+      set_fact:
+        host_report:
+          hostname: "{{ inventory_hostname }}"
+          kernel: "{{ kernel_version.stdout }}"
+          livepatch_supported: "{{ livepatch_support.stdout | int > 0 }}"
+          patches_loaded: "{{ kpatch_list.stdout | default('nenhum') }}"
+          sysfs_status: "{{ sysfs_status.stdout }}"
+          uptime: "{{ uptime_info.stdout }}"
+
+    - name: Exibir relatório
+      debug:
+        var: host_report
+
+  post_tasks:
+    - name: Resumo da auditoria
+      run_once: true
+      debug:
+        msg: "Auditoria concluída em {{ ansible_play_hosts | length }} hosts"

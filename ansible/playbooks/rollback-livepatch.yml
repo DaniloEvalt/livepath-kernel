@@ -1,0 +1,63 @@
+---
+# Rollback de livepatch em um grupo de servidores
+#
+# Uso:
+#   ansible-playbook playbooks/rollback-livepatch.yml \
+#       -e "cve_id=CVE-2026-1234" \
+#       -e "rollout_phase=livepatch_all"
+
+- name: "Rollback Livepatch {{ cve_id }}"
+  hosts: "{{ rollout_phase | default('livepatch_all') }}"
+  become: true
+  serial: "{{ rollout_batch | default('10%') }}"
+
+  vars:
+    cve_id: "{{ cve_id }}"
+    livepatch_package: "livepatch-{{ cve_id | lower }}"
+
+  tasks:
+    - name: Verificar patches carregados
+      command: kpatch list
+      register: current_patches
+      changed_when: false
+      failed_when: false
+
+    - name: Descarregar módulo via kpatch
+      shell: |
+        for mod in $(kpatch list 2>/dev/null | grep -i "{{ cve_id }}" | awk '{print $1}'); do
+          echo "Descarregando: $mod"
+          kpatch unload "$mod" 2>/dev/null || true
+        done
+      when: cve_id | lower in (current_patches.stdout | default('') | lower)
+      register: unload_result
+      changed_when: unload_result.stdout | default('') | length > 0
+
+    - name: Remover pacote .deb
+      apt:
+        name: "{{ livepatch_package }}"
+        state: absent
+        purge: true
+      failed_when: false
+
+    - name: Verificar rollback
+      command: kpatch list
+      register: post_rollback
+      changed_when: false
+
+    - name: Confirmar remoção
+      debug:
+        msg: "Patch {{ cve_id }} removido. Patches ativos: {{ post_rollback.stdout | default('nenhum') }}"
+
+    - name: Atualizar métricas Prometheus
+      file:
+        path: "{{ livepatch_prometheus_textfile_dir }}/livepatch_{{ cve_id | replace('-','_') }}.prom"
+        state: absent
+      when: livepatch_prometheus_textfile_dir is defined
+      failed_when: false
+
+    - name: Registrar rollback
+      shell: |
+        echo "=== Rollback manual: {{ cve_id }} ===" >> {{ livepatch_log_dir | default('/var/log/livepatch') }}/deploy.log
+        echo "Data: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> {{ livepatch_log_dir | default('/var/log/livepatch') }}/deploy.log
+        echo "Host: $(hostname)" >> {{ livepatch_log_dir | default('/var/log/livepatch') }}/deploy.log
+      changed_when: false

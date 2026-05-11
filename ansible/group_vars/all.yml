@@ -1,0 +1,30 @@
+# Variáveis globais para deploy de livepatch
+
+# Repositório APT
+livepatch_apt_repo_url: "http://repo.livepatch.internal"
+livepatch_apt_repo_key_url: "{{ livepatch_apt_repo_url }}/livepatch-repo.gpg.key"
+livepatch_apt_repo_distribution: "jammy"
+livepatch_apt_repo_component: "main"
+
+# Módulo livepatch
+livepatch_module_dir: "/lib/modules/{{ ansible_kernel }}/livepatch"
+
+# Health check
+livepatch_health_check_enabled: true
+livepatch_health_check_url: "http://localhost:{{ livepatch_health_port | default(8080) }}/health"
+livepatch_health_check_retries: 3
+livepatch_health_check_delay: 10
+
+# Rollback
+livepatch_auto_rollback: true
+livepatch_rollback_on_dmesg_errors: true
+
+# Monitoramento
+livepatch_prometheus_textfile_dir: "/var/lib/prometheus/node-exporter"
+
+# Timeouts
+livepatch_load_timeout: 30
+livepatch_stabilization_wait: 10
+
+# Logging
+livepatch_log_dir: "/var/log/livepatch"

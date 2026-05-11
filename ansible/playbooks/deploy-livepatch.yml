@@ -1,0 +1,286 @@
+---
+# Deploy de livepatch com rollout progressivo
+#
+# Uso:
+#   # Canary (1% - ~30 servidores)
+#   ansible-playbook playbooks/deploy-livepatch.yml \
+#       -e "cve_id=CVE-2026-1234" \
+#       -e "rollout_phase=canary"
+#
+#   # Early adopters (10%)
+#   ansible-playbook playbooks/deploy-livepatch.yml \
+#       -e "cve_id=CVE-2026-1234" \
+#       -e "rollout_phase=early_adopters"
+#
+#   # Produção completa (todas as waves)
+#   ansible-playbook playbooks/deploy-livepatch.yml \
+#       -e "cve_id=CVE-2026-1234" \
+#       -e "rollout_phase=livepatch_all" \
+#       -e "rollout_batch=5%"
+
+- name: "Deploy Livepatch {{ cve_id }}"
+  hosts: "{{ rollout_phase | default('canary') }}"
+  become: true
+  serial: "{{ rollout_batch | default(serial_defaults[rollout_phase] | default('5%')) }}"
+  max_fail_percentage: "{{ max_fail_pct | default(5) }}"
+  any_errors_fatal: "{{ errors_fatal | default(false) }}"
+
+  vars:
+    cve_id: "{{ cve_id }}"
+    target_kernel: "{{ target_kernel | default('') }}"
+    livepatch_package: "livepatch-{{ cve_id | lower }}"
+    serial_defaults:
+      canary: "5"
+      early_adopters: "30"
+      production_wave1: "5%"
+      production_wave2: "10%"
+      production_final: "15%"
+      livepatch_all: "5%"
+
+  pre_tasks:
+    - name: Criar diretório de log
+      file:
+        path: "{{ livepatch_log_dir | default('/var/log/livepatch') }}"
+        state: directory
+        mode: "0755"
+
+    - name: Registrar estado inicial
+      shell: |
+        echo "=== Deploy iniciado: {{ cve_id }} ===" >> {{ livepatch_log_dir }}/deploy.log
+        echo "Data: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> {{ livepatch_log_dir }}/deploy.log
+        echo "Kernel: $(uname -r)" >> {{ livepatch_log_dir }}/deploy.log
+        echo "Host: $(hostname)" >> {{ livepatch_log_dir }}/deploy.log
+      changed_when: false
+
+  tasks:
+    # ---------------------------------------------------------------
+    # Pre-checks
+    # ---------------------------------------------------------------
+    - name: Verificar versão do kernel
+      command: uname -r
+      register: current_kernel
+      changed_when: false
+
+    - name: Validar kernel alvo
+      assert:
+        that:
+          - target_kernel == '' or current_kernel.stdout == target_kernel
+        fail_msg: >
+          Kernel mismatch: esperado '{{ target_kernel }}',
+          encontrado '{{ current_kernel.stdout }}'.
+          Pulando este host.
+      when: target_kernel != ''
+
+    - name: Verificar suporte a livepatch
+      shell: grep -c CONFIG_LIVEPATCH=y /boot/config-{{ current_kernel.stdout }}
+      register: livepatch_support
+      changed_when: false
+      failed_when: false
+
+    - name: Abortar se livepatch não suportado
+      fail:
+        msg: "Kernel {{ current_kernel.stdout }} não suporta livepatch"
+      when: livepatch_support.stdout | default('0') | int == 0
+
+    - name: Verificar se kpatch está instalado
+      command: which kpatch
+      register: kpatch_check
+      changed_when: false
+      failed_when: false
+
+    - name: Instalar kpatch se necessário
+      apt:
+        name: kpatch
+        state: present
+        update_cache: true
+      when: kpatch_check.rc != 0
+
+    - name: Verificar espaço em disco
+      shell: df -BM /lib/modules | awk 'NR==2 {print int($4)}'
+      register: disk_space_mb
+      changed_when: false
+
+    - name: Abortar se espaço insuficiente
+      fail:
+        msg: "Espaço insuficiente: {{ disk_space_mb.stdout }}MB (mínimo 100MB)"
+      when: disk_space_mb.stdout | int < 100
+
+    - name: Verificar patches já carregados
+      command: kpatch list
+      register: current_patches
+      changed_when: false
+      failed_when: false
+
+    - name: Verificar se patch já aplicado
+      set_fact:
+        patch_already_applied: "{{ cve_id in (current_patches.stdout | default('')) }}"
+
+    - name: Informar patch já aplicado
+      debug:
+        msg: "Patch {{ cve_id }} já está aplicado neste host"
+      when: patch_already_applied | bool
+
+    # ---------------------------------------------------------------
+    # Setup do repositório APT
+    # ---------------------------------------------------------------
+    - name: Adicionar chave GPG do repositório
+      apt_key:
+        url: "{{ livepatch_apt_repo_key_url }}"
+        state: present
+      when: not patch_already_applied | bool
+
+    - name: Adicionar repositório APT livepatch
+      apt_repository:
+        repo: "deb {{ livepatch_apt_repo_url }} {{ livepatch_apt_repo_distribution }} {{ livepatch_apt_repo_component }}"
+        state: present
+        filename: livepatch
+      when: not patch_already_applied | bool
+
+    # ---------------------------------------------------------------
+    # Deploy
+    # ---------------------------------------------------------------
+    - name: Capturar dmesg antes do deploy
+      command: dmesg --time-format iso
+      register: dmesg_before
+      changed_when: false
+      when: not patch_already_applied | bool
+
+    - name: Instalar pacote livepatch
+      apt:
+        name: "{{ livepatch_package }}"
+        state: present
+        update_cache: true
+      register: pkg_install
+      when: not patch_already_applied | bool
+
+    - name: Aguardar estabilização
+      pause:
+        seconds: "{{ livepatch_stabilization_wait | default(10) }}"
+      when:
+        - not patch_already_applied | bool
+        - pkg_install is changed
+
+    # ---------------------------------------------------------------
+    # Validação pós-deploy
+    # ---------------------------------------------------------------
+    - name: Verificar patch carregado
+      command: kpatch list
+      register: post_patches
+      changed_when: false
+      when: not patch_already_applied | bool
+
+    - name: Validar patch ativo
+      assert:
+        that:
+          - cve_id | lower in (post_patches.stdout | default('') | lower)
+        fail_msg: "Patch {{ cve_id }} não encontrado após instalação!"
+      when:
+        - not patch_already_applied | bool
+        - pkg_install is changed
+      register: patch_validation
+
+    - name: Verificar sysfs livepatch
+      shell: |
+        for dir in /sys/kernel/livepatch/*/; do
+          if [[ -d "$dir" ]]; then
+            echo "$(basename $dir): enabled=$(cat ${dir}enabled 2>/dev/null)"
+          fi
+        done
+      register: sysfs_check
+      changed_when: false
+      when: not patch_already_applied | bool
+
+    - name: Verificar dmesg por erros
+      shell: |
+        dmesg --time-format iso | tail -50 | grep -iE "error|bug|oops|panic|livepatch.*fail" || echo "OK"
+      register: dmesg_after
+      changed_when: false
+      when: not patch_already_applied | bool
+
+    - name: Detectar erros no dmesg
+      set_fact:
+        dmesg_has_errors: "{{ 'OK' not in dmesg_after.stdout }}"
+      when: not patch_already_applied | bool
+
+    - name: Health check da aplicação
+      uri:
+        url: "{{ livepatch_health_check_url }}"
+        status_code: 200
+        timeout: 10
+      register: health_check
+      retries: "{{ livepatch_health_check_retries }}"
+      delay: "{{ livepatch_health_check_delay }}"
+      when:
+        - livepatch_health_check_enabled | default(true)
+        - not patch_already_applied | bool
+      failed_when: false
+
+    # ---------------------------------------------------------------
+    # Rollback automático
+    # ---------------------------------------------------------------
+    - name: Rollback - descarregar patch
+      block:
+        - name: "ROLLBACK: Removendo pacote {{ livepatch_package }}"
+          apt:
+            name: "{{ livepatch_package }}"
+            state: absent
+            purge: true
+
+        - name: "ROLLBACK: Descarregando módulo via kpatch"
+          shell: |
+            for mod in $(kpatch list 2>/dev/null | grep -i "{{ cve_id }}" | awk '{print $1}'); do
+              kpatch unload "$mod" 2>/dev/null || true
+            done
+          changed_when: true
+
+        - name: "ROLLBACK: Registrar falha"
+          shell: |
+            echo "=== ROLLBACK executado: {{ cve_id }} ===" >> {{ livepatch_log_dir }}/deploy.log
+            echo "Data: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> {{ livepatch_log_dir }}/deploy.log
+            echo "Motivo: validação/health check falhou" >> {{ livepatch_log_dir }}/deploy.log
+          changed_when: false
+
+        - name: "ROLLBACK: Falhar o host"
+          fail:
+            msg: >
+              Rollback executado para {{ cve_id }} em {{ inventory_hostname }}.
+              Motivo: dmesg_errors={{ dmesg_has_errors | default(false) }},
+              health_check={{ health_check.status | default('N/A') }}
+      when:
+        - livepatch_auto_rollback | default(true)
+        - not patch_already_applied | bool
+        - pkg_install is changed
+        - (dmesg_has_errors | default(false) | bool) or
+          (health_check is defined and health_check.status is defined and health_check.status != 200)
+
+    # ---------------------------------------------------------------
+    # Atualizar métricas
+    # ---------------------------------------------------------------
+    - name: Atualizar métricas Prometheus
+      copy:
+        content: |
+          # HELP livepatch_applied Whether a livepatch is applied
+          # TYPE livepatch_applied gauge
+          livepatch_applied{cve="{{ cve_id }}",kernel="{{ current_kernel.stdout }}"} 1
+          # HELP livepatch_apply_timestamp_seconds When the livepatch was applied
+          # TYPE livepatch_apply_timestamp_seconds gauge
+          livepatch_apply_timestamp_seconds{cve="{{ cve_id }}"} {{ ansible_date_time.epoch }}
+        dest: "{{ livepatch_prometheus_textfile_dir }}/livepatch_{{ cve_id | replace('-','_') }}.prom"
+        mode: "0644"
+      when:
+        - livepatch_prometheus_textfile_dir is defined
+        - not patch_already_applied | bool
+      failed_when: false
+
+  post_tasks:
+    - name: Registrar deploy concluído
+      shell: |
+        echo "=== Deploy concluído: {{ cve_id }} ===" >> {{ livepatch_log_dir }}/deploy.log
+        echo "Data: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> {{ livepatch_log_dir }}/deploy.log
+        echo "Status: OK" >> {{ livepatch_log_dir }}/deploy.log
+      changed_when: false
+      when: not patch_already_applied | bool
+
+  handlers:
+    - name: Reload kpatch
+      command: kpatch list

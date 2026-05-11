@@ -1,0 +1,107 @@
+---
+# Prepara servidores para receberem livepatches.
+# Execute uma vez em todos os servidores da fleet.
+#
+# Uso:
+#   ansible-playbook playbooks/setup-livepatch-client.yml -l livepatch_all
+
+- name: Setup Livepatch Client
+  hosts: "{{ target_hosts | default('livepatch_all') }}"
+  become: true
+  serial: "{{ setup_batch | default('20%') }}"
+
+  tasks:
+    - name: Verificar suporte a livepatch no kernel
+      shell: grep -c CONFIG_LIVEPATCH=y /boot/config-$(uname -r) 2>/dev/null || echo "0"
+      register: livepatch_support
+      changed_when: false
+
+    - name: Alertar se livepatch não suportado
+      debug:
+        msg: "WARN: Kernel {{ ansible_kernel }} não suporta livepatch neste host"
+      when: livepatch_support.stdout | int == 0
+
+    - name: Instalar kpatch
+      apt:
+        name:
+          - kpatch
+          - kmod
+        state: present
+        update_cache: true
+
+    - name: Criar diretórios de livepatch
+      file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - /var/log/livepatch
+        - /lib/modules/{{ ansible_kernel }}/livepatch
+        - "{{ livepatch_prometheus_textfile_dir | default('/var/lib/prometheus/node-exporter') }}"
+
+    - name: Adicionar chave GPG do repositório
+      apt_key:
+        url: "{{ livepatch_apt_repo_key_url }}"
+        state: present
+
+    - name: Adicionar repositório APT livepatch
+      apt_repository:
+        repo: "deb {{ livepatch_apt_repo_url }} {{ livepatch_apt_repo_distribution }} {{ livepatch_apt_repo_component }}"
+        state: present
+        filename: livepatch
+
+    - name: Instalar certificado de assinatura
+      copy:
+        src: "{{ livepatch_signing_cert | default('../signing/keys/livepatch-signing.x509') }}"
+        dest: /etc/keys/livepatch-signing.x509
+        mode: "0444"
+      failed_when: false
+
+    - name: Instalar script de exportação de métricas
+      copy:
+        content: |
+          #!/bin/bash
+          # Exporta status dos livepatches para Prometheus node_exporter textfile
+          TEXTFILE_DIR="{{ livepatch_prometheus_textfile_dir | default('/var/lib/prometheus/node-exporter') }}"
+          OUTPUT="${TEXTFILE_DIR}/livepatch_status.prom"
+
+          {
+            echo "# HELP livepatch_loaded_count Number of loaded livepatches"
+            echo "# TYPE livepatch_loaded_count gauge"
+            LOADED=$(kpatch list 2>/dev/null | grep -c "loaded" || echo 0)
+            echo "livepatch_loaded_count ${LOADED}"
+
+            echo "# HELP livepatch_kernel_supported Whether kernel supports livepatch"
+            echo "# TYPE livepatch_kernel_supported gauge"
+            SUPPORTED=$(grep -c CONFIG_LIVEPATCH=y /boot/config-$(uname -r) 2>/dev/null || echo 0)
+            echo "livepatch_kernel_supported ${SUPPORTED}"
+
+            echo "# HELP livepatch_last_check_timestamp_seconds Timestamp of last check"
+            echo "# TYPE livepatch_last_check_timestamp_seconds gauge"
+            echo "livepatch_last_check_timestamp_seconds $(date +%s)"
+          } > "${OUTPUT}.tmp"
+          mv "${OUTPUT}.tmp" "${OUTPUT}"
+        dest: /usr/local/bin/livepatch-metrics-exporter.sh
+        mode: "0755"
+
+    - name: Configurar cron para exportação de métricas
+      cron:
+        name: "livepatch metrics exporter"
+        minute: "*/5"
+        job: "/usr/local/bin/livepatch-metrics-exporter.sh"
+        user: root
+
+    - name: Verificar configuração
+      shell: |
+        echo "=== Livepatch Client Status ==="
+        echo "Kernel: $(uname -r)"
+        echo "kpatch: $(which kpatch 2>/dev/null || echo 'não instalado')"
+        echo "Livepatch support: $(grep CONFIG_LIVEPATCH /boot/config-$(uname -r) 2>/dev/null || echo 'desconhecido')"
+        echo "APT repo: $(grep livepatch /etc/apt/sources.list.d/livepatch.list 2>/dev/null || echo 'não configurado')"
+        echo "Patches carregados: $(kpatch list 2>/dev/null | grep -c loaded || echo 0)"
+      register: client_status
+      changed_when: false
+
+    - name: Exibir status
+      debug:
+        msg: "{{ client_status.stdout_lines }}"

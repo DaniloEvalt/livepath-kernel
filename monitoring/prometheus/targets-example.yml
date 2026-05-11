@@ -1,0 +1,34 @@
+# Exemplo de arquivo de targets para o Prometheus
+# Copie para /etc/prometheus/targets/livepatch-fleet.yml
+# e ajuste com os IPs/hostnames reais dos seus servidores
+#
+# O Prometheus usa file_sd_configs para descobrir automaticamente
+# novos targets quando este arquivo é atualizado.
+
+# Servidores Canary
+- targets:
+    - "canary-001.internal:9100"
+    - "canary-002.internal:9100"
+    - "canary-003.internal:9100"
+  labels:
+    group: "canary"
+    environment: "production"
+    rollout_phase: "canary"
+
+# Servidores Early Adopters
+- targets:
+    - "early-001.internal:9100"
+    - "early-002.internal:9100"
+  labels:
+    group: "early_adopters"
+    environment: "production"
+    rollout_phase: "early_adopters"
+
+# Servidores Produção
+- targets:
+    - "prod-001.internal:9100"
+    - "prod-002.internal:9100"
+  labels:
+    group: "production"
+    environment: "production"
+    rollout_phase: "production"

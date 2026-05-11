@@ -1,0 +1,339 @@
+# GitLab CI Pipeline para Kernel Livepatch
+# Build, teste e publicação de módulos livepatch
+
+variables:
+  KPATCH_BUILDER_IMAGE: "${CI_REGISTRY_IMAGE}/kpatch-builder:latest"
+  ARTIFACTS_DIR: "artifacts"
+  APT_REPO_HOST: "${APT_REPO_HOST}"
+  APT_REPO_USER: "${APT_REPO_USER}"
+
+stages:
+  - prepare
+  - build
+  - test
+  - sign
+  - package
+  - publish
+  - notify
+
+# ---------------------------------------------------------------------------
+# Templates
+# ---------------------------------------------------------------------------
+
+.default_rules: &default_rules
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_PIPELINE_SOURCE == "trigger"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+# ---------------------------------------------------------------------------
+# Prepare
+# ---------------------------------------------------------------------------
+
+build-docker-image:
+  stage: prepare
+  image: docker:24-dind
+  services:
+    - docker:24-dind
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - docker build -t "$KPATCH_BUILDER_IMAGE" docker/
+    - docker push "$KPATCH_BUILDER_IMAGE"
+  rules:
+    - changes:
+        - docker/**
+    - if: '$FORCE_REBUILD_IMAGE == "true"'
+
+# ---------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------
+
+build-livepatch:
+  stage: build
+  image: "$KPATCH_BUILDER_IMAGE"
+  <<: *default_rules
+  variables:
+    CVE_ID: "${CVE_ID}"
+    PATCH_FILE: "patches/${CVE_ID}.patch"
+    KERNEL_VERSION: "${KERNEL_VERSION}"
+  before_script:
+    - |
+      if [[ -z "$CVE_ID" ]]; then
+        echo "ERROR: CVE_ID não definido. Use: -e CVE_ID=CVE-2026-XXXX"
+        exit 1
+      fi
+    - |
+      if [[ ! -f "$PATCH_FILE" ]]; then
+        echo "ERROR: Patch não encontrado: $PATCH_FILE"
+        exit 1
+      fi
+    - KERNEL_VERSION="${KERNEL_VERSION:-$(uname -r)}"
+  script:
+    - mkdir -p "$ARTIFACTS_DIR"
+    - |
+      kpatch-build \
+        -n "livepatch-${CVE_ID}" \
+        -v "$KERNEL_VERSION" \
+        "$PATCH_FILE" \
+        2>&1 | tee "${ARTIFACTS_DIR}/build.log"
+    - mv livepatch-*.ko "${ARTIFACTS_DIR}/" || true
+    - |
+      # Gerar metadata
+      KO_FILE=$(find "$ARTIFACTS_DIR" -name "livepatch-*.ko" -print -quit)
+      cat > "${ARTIFACTS_DIR}/metadata.json" <<EOF
+      {
+        "cve_id": "${CVE_ID}",
+        "kernel_version": "${KERNEL_VERSION}",
+        "build_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+        "pipeline_id": "${CI_PIPELINE_ID}",
+        "commit_sha": "${CI_COMMIT_SHA}",
+        "module_sha256": "$(sha256sum "$KO_FILE" 2>/dev/null | awk '{print $1}')"
+      }
+      EOF
+  artifacts:
+    paths:
+      - "${ARTIFACTS_DIR}/"
+    expire_in: 30 days
+
+# ---------------------------------------------------------------------------
+# Test
+# ---------------------------------------------------------------------------
+
+smoke-test:
+  stage: test
+  image: ubuntu:22.04
+  <<: *default_rules
+  needs:
+    - build-livepatch
+  script:
+    - apt-get update -qq && apt-get install -y kmod file
+    - |
+      KO_FILE=$(find "$ARTIFACTS_DIR" -name "livepatch-*.ko" -print -quit)
+      if [[ -z "$KO_FILE" ]]; then
+        echo "ERROR: Módulo .ko não encontrado"
+        exit 1
+      fi
+    - echo "=== Verificação do módulo ==="
+    - file "$KO_FILE"
+    - modinfo "$KO_FILE" || true
+    - echo "=== Smoke test aprovado ==="
+
+validation-test:
+  stage: test
+  <<: *default_rules
+  needs:
+    - build-livepatch
+  tags:
+    - vm-runner
+  variables:
+    VAGRANT_BOX: "ubuntu/jammy64"
+  script:
+    - cd vagrant/
+    - |
+      export LIVEPATCH_MODULE=$(find "../${ARTIFACTS_DIR}" -name "livepatch-*.ko" -print -quit)
+      export LIVEPATCH_MODULE_NAME=$(basename "$LIVEPATCH_MODULE" .ko)
+    - vagrant up --provider=libvirt 2>&1 || vagrant up --provider=virtualbox 2>&1
+    - |
+      vagrant ssh -c "
+        set -e
+        sudo insmod /vagrant_artifacts/$(basename $LIVEPATCH_MODULE)
+        echo '--- Verificando livepatch ---'
+        cat /sys/kernel/livepatch/*/enabled
+        lsmod | grep livepatch
+        echo '--- Stress test rápido ---'
+        sudo apt-get install -y -qq stress-ng
+        stress-ng --cpu 2 --vm 1 --timeout 30s
+        echo '--- Validação OK ---'
+        sudo rmmod $LIVEPATCH_MODULE_NAME
+      "
+    - vagrant destroy -f
+  allow_failure: true
+  when: manual
+
+# ---------------------------------------------------------------------------
+# Sign
+# ---------------------------------------------------------------------------
+
+sign-module:
+  stage: sign
+  image: "$KPATCH_BUILDER_IMAGE"
+  <<: *default_rules
+  needs:
+    - build-livepatch
+    - smoke-test
+  variables:
+    SIGNING_KEY: "${LIVEPATCH_SIGNING_KEY}"
+    SIGNING_CERT: "${LIVEPATCH_SIGNING_CERT}"
+  script:
+    - |
+      if [[ -z "$SIGNING_KEY" ]] || [[ -z "$SIGNING_CERT" ]]; then
+        echo "WARN: Chaves de assinatura não configuradas, pulando assinatura"
+        exit 0
+      fi
+    - echo "$SIGNING_KEY" | base64 -d > /tmp/signing.priv
+    - echo "$SIGNING_CERT" | base64 -d > /tmp/signing.x509
+    - |
+      KO_FILE=$(find "$ARTIFACTS_DIR" -name "livepatch-*.ko" -print -quit)
+      SIGN_FILE=$(find /usr/src -name "sign-file" -type f 2>/dev/null | head -1)
+      if [[ -n "$SIGN_FILE" ]]; then
+        "$SIGN_FILE" sha256 /tmp/signing.priv /tmp/signing.x509 "$KO_FILE"
+        echo "Módulo assinado com sucesso"
+      else
+        echo "WARN: sign-file não encontrado"
+      fi
+    - rm -f /tmp/signing.priv /tmp/signing.x509
+  artifacts:
+    paths:
+      - "${ARTIFACTS_DIR}/"
+    expire_in: 30 days
+
+# ---------------------------------------------------------------------------
+# Package
+# ---------------------------------------------------------------------------
+
+create-deb:
+  stage: package
+  image: ubuntu:22.04
+  <<: *default_rules
+  needs:
+    - sign-module
+  script:
+    - apt-get update -qq && apt-get install -y dpkg-dev fakeroot
+    - |
+      KO_FILE=$(find "$ARTIFACTS_DIR" -name "livepatch-*.ko" -print -quit)
+      CVE_ID_LOWER=$(echo "${CVE_ID}" | tr '[:upper:]' '[:lower:]')
+      PKG_NAME="livepatch-${CVE_ID_LOWER}"
+      PKG_VERSION="1.0.0-${CI_PIPELINE_ID}"
+      ARCH=$(dpkg --print-architecture)
+      PKG_DIR="/tmp/${PKG_NAME}_${PKG_VERSION}"
+
+      mkdir -p "${PKG_DIR}/DEBIAN"
+      mkdir -p "${PKG_DIR}/lib/modules/${KERNEL_VERSION}/livepatch"
+      mkdir -p "${PKG_DIR}/usr/share/doc/${PKG_NAME}"
+
+      cp "$KO_FILE" "${PKG_DIR}/lib/modules/${KERNEL_VERSION}/livepatch/"
+
+      cat > "${PKG_DIR}/DEBIAN/control" <<EOF
+      Package: ${PKG_NAME}
+      Version: ${PKG_VERSION}
+      Section: kernel
+      Priority: important
+      Architecture: ${ARCH}
+      Depends: kpatch
+      Maintainer: Livepatch Team <livepatch@internal>
+      Description: Kernel livepatch for ${CVE_ID}
+       Livepatch module for kernel ${KERNEL_VERSION}.
+       Pipeline: ${CI_PIPELINE_URL}
+      EOF
+
+      cat > "${PKG_DIR}/DEBIAN/postinst" <<'POSTINST'
+      #!/bin/bash
+      set -e
+      KVER=$(uname -r)
+      MOD=$(find "/lib/modules/${KVER}/livepatch" -name "livepatch-*.ko" -print -quit 2>/dev/null)
+      [[ -n "$MOD" ]] && kpatch load "$MOD" || true
+      exit 0
+      POSTINST
+      chmod 755 "${PKG_DIR}/DEBIAN/postinst"
+
+      cat > "${PKG_DIR}/DEBIAN/prerm" <<'PRERM'
+      #!/bin/bash
+      set -e
+      KVER=$(uname -r)
+      MOD=$(find "/lib/modules/${KVER}/livepatch" -name "livepatch-*.ko" -print -quit 2>/dev/null)
+      [[ -n "$MOD" ]] && kpatch unload "$(basename "$MOD" .ko)" 2>/dev/null || true
+      exit 0
+      PRERM
+      chmod 755 "${PKG_DIR}/DEBIAN/prerm"
+
+      dpkg-deb --build "$PKG_DIR" "${ARTIFACTS_DIR}/${PKG_NAME}_${PKG_VERSION}_${ARCH}.deb"
+      echo "Pacote criado: ${PKG_NAME}_${PKG_VERSION}_${ARCH}.deb"
+  artifacts:
+    paths:
+      - "${ARTIFACTS_DIR}/*.deb"
+      - "${ARTIFACTS_DIR}/metadata.json"
+    expire_in: 90 days
+
+# ---------------------------------------------------------------------------
+# Publish
+# ---------------------------------------------------------------------------
+
+publish-to-apt-repo:
+  stage: publish
+  image: ubuntu:22.04
+  <<: *default_rules
+  needs:
+    - create-deb
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  script:
+    - apt-get update -qq && apt-get install -y openssh-client
+    - |
+      DEB_FILE=$(find "$ARTIFACTS_DIR" -name "*.deb" -print -quit)
+      if [[ -z "$DEB_FILE" ]]; then
+        echo "ERROR: Nenhum .deb encontrado"
+        exit 1
+      fi
+    - |
+      # Upload para o servidor Aptly
+      scp -o StrictHostKeyChecking=no \
+        "$DEB_FILE" \
+        "${APT_REPO_USER}@${APT_REPO_HOST}:/opt/livepatch/apt-repo/incoming/"
+    - |
+      # Publicar no repositório
+      ssh -o StrictHostKeyChecking=no \
+        "${APT_REPO_USER}@${APT_REPO_HOST}" \
+        "/opt/livepatch/scripts/aptly-publish.sh $(basename $DEB_FILE)"
+
+# ---------------------------------------------------------------------------
+# Notify
+# ---------------------------------------------------------------------------
+
+notify-success:
+  stage: notify
+  image: curlimages/curl:latest
+  needs:
+    - publish-to-apt-repo
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
+  script:
+    - |
+      if [[ -n "${SLACK_WEBHOOK_URL:-}" ]]; then
+        curl -s -X POST "$SLACK_WEBHOOK_URL" \
+          -H "Content-Type: application/json" \
+          -d "{
+            \"text\": \"✅ Livepatch ${CVE_ID} publicado com sucesso\",
+            \"blocks\": [{
+              \"type\": \"section\",
+              \"text\": {
+                \"type\": \"mrkdwn\",
+                \"text\": \"*Livepatch publicado:*\n• CVE: ${CVE_ID}\n• Kernel: ${KERNEL_VERSION}\n• Pipeline: ${CI_PIPELINE_URL}\"
+              }
+            }]
+          }"
+      fi
+
+notify-failure:
+  stage: notify
+  image: curlimages/curl:latest
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_failure
+  script:
+    - |
+      if [[ -n "${SLACK_WEBHOOK_URL:-}" ]]; then
+        curl -s -X POST "$SLACK_WEBHOOK_URL" \
+          -H "Content-Type: application/json" \
+          -d "{
+            \"text\": \"❌ Falha no build do livepatch ${CVE_ID}\",
+            \"blocks\": [{
+              \"type\": \"section\",
+              \"text\": {
+                \"type\": \"mrkdwn\",
+                \"text\": \"*Falha no livepatch:*\n• CVE: ${CVE_ID}\n• Pipeline: ${CI_PIPELINE_URL}\n• Verifique os logs do build.\"
+              }
+            }]
+          }"
+      fi

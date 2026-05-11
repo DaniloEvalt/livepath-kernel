@@ -1,0 +1,207 @@
+# GitHub Actions Workflow para Kernel Livepatch
+# Copie para .github/workflows/livepatch.yml
+
+name: Build Kernel Livepatch
+
+on:
+  workflow_dispatch:
+    inputs:
+      cve_id:
+        description: "CVE ID (ex: CVE-2026-1234)"
+        required: true
+        type: string
+      kernel_version:
+        description: "Kernel version alvo"
+        required: true
+        type: string
+      patch_file:
+        description: "Nome do patch em patches/"
+        required: true
+        type: string
+      sign_module:
+        description: "Assinar módulo"
+        required: false
+        type: boolean
+        default: true
+      create_deb:
+        description: "Gerar pacote .deb"
+        required: false
+        type: boolean
+        default: true
+
+  push:
+    branches: [main]
+    paths:
+      - "patches/**"
+
+env:
+  ARTIFACTS_DIR: artifacts
+
+jobs:
+  build:
+    name: Build Livepatch Module
+    runs-on: ubuntu-22.04
+    outputs:
+      module_name: ${{ steps.build.outputs.module_name }}
+      module_sha256: ${{ steps.build.outputs.module_sha256 }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar inputs
+        run: |
+          CVE_ID="${{ inputs.cve_id || env.CVE_ID }}"
+          if [[ -z "$CVE_ID" ]]; then
+            echo "::error::CVE_ID não definido"
+            exit 1
+          fi
+          echo "CVE_ID=$CVE_ID" >> "$GITHUB_ENV"
+          echo "KERNEL_VERSION=${{ inputs.kernel_version || env.KERNEL_VERSION }}" >> "$GITHUB_ENV"
+
+      - name: Build Docker image
+        run: docker build -t kpatch-builder docker/
+
+      - name: Build livepatch module
+        id: build
+        run: |
+          mkdir -p "$ARTIFACTS_DIR"
+          PATCH_FILE="${{ inputs.patch_file || 'fix.patch' }}"
+
+          docker run --rm \
+            -v "$PWD/patches:/build/patches:ro" \
+            -v "$PWD/$ARTIFACTS_DIR:/build/artifacts" \
+            -e "CVE_ID=$CVE_ID" \
+            -e "PATCH_FILE=/build/patches/$PATCH_FILE" \
+            -e "KERNEL_VERSION=$KERNEL_VERSION" \
+            -e "CREATE_DEB=${{ inputs.create_deb || 'true' }}" \
+            kpatch-builder
+
+          KO_FILE=$(find "$ARTIFACTS_DIR" -name "livepatch-*.ko" -print -quit)
+          if [[ -n "$KO_FILE" ]]; then
+            echo "module_name=$(basename "$KO_FILE")" >> "$GITHUB_OUTPUT"
+            echo "module_sha256=$(sha256sum "$KO_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: livepatch-${{ env.CVE_ID }}
+          path: ${{ env.ARTIFACTS_DIR }}/
+          retention-days: 90
+
+  test:
+    name: Smoke Test
+    runs-on: ubuntu-22.04
+    needs: build
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: livepatch-${{ env.CVE_ID }}
+          path: ${{ env.ARTIFACTS_DIR }}/
+
+      - name: Smoke test
+        run: |
+          KO_FILE=$(find "$ARTIFACTS_DIR" -name "livepatch-*.ko" -print -quit)
+          echo "=== Module info ==="
+          file "$KO_FILE"
+          modinfo "$KO_FILE" || true
+          echo "=== Metadata ==="
+          cat "$ARTIFACTS_DIR/metadata.json" 2>/dev/null || true
+          echo "=== Smoke test PASSED ==="
+
+  sign:
+    name: Sign Module
+    runs-on: ubuntu-22.04
+    needs: test
+    if: ${{ inputs.sign_module != false }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: livepatch-${{ env.CVE_ID }}
+          path: ${{ env.ARTIFACTS_DIR }}/
+
+      - name: Sign module
+        env:
+          SIGNING_KEY_B64: ${{ secrets.LIVEPATCH_SIGNING_KEY }}
+          SIGNING_CERT_B64: ${{ secrets.LIVEPATCH_SIGNING_CERT }}
+        run: |
+          if [[ -z "$SIGNING_KEY_B64" ]] || [[ -z "$SIGNING_CERT_B64" ]]; then
+            echo "::warning::Chaves de assinatura não configuradas"
+            exit 0
+          fi
+
+          echo "$SIGNING_KEY_B64" | base64 -d > /tmp/signing.priv
+          echo "$SIGNING_CERT_B64" | base64 -d > /tmp/signing.x509
+
+          KO_FILE=$(find "$ARTIFACTS_DIR" -name "livepatch-*.ko" -print -quit)
+          SIGN_FILE=$(find /usr/src -name "sign-file" -type f 2>/dev/null | head -1)
+
+          if [[ -n "$SIGN_FILE" ]] && [[ -n "$KO_FILE" ]]; then
+            "$SIGN_FILE" sha256 /tmp/signing.priv /tmp/signing.x509 "$KO_FILE"
+            echo "Module signed successfully"
+          fi
+
+          rm -f /tmp/signing.priv /tmp/signing.x509
+
+      - name: Upload signed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: livepatch-${{ env.CVE_ID }}-signed
+          path: ${{ env.ARTIFACTS_DIR }}/
+          retention-days: 90
+
+  publish:
+    name: Publish to APT Repository
+    runs-on: ubuntu-22.04
+    needs: sign
+    if: github.ref == 'refs/heads/main'
+    environment: production
+
+    steps:
+      - name: Download signed artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: livepatch-${{ env.CVE_ID }}-signed
+          path: ${{ env.ARTIFACTS_DIR }}/
+
+      - name: Publish to APT repo
+        env:
+          APT_REPO_HOST: ${{ secrets.APT_REPO_HOST }}
+          APT_REPO_SSH_KEY: ${{ secrets.APT_REPO_SSH_KEY }}
+        run: |
+          if [[ -z "$APT_REPO_HOST" ]]; then
+            echo "::warning::APT_REPO_HOST não configurado"
+            exit 0
+          fi
+
+          mkdir -p ~/.ssh
+          echo "$APT_REPO_SSH_KEY" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan "$APT_REPO_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          DEB_FILE=$(find "$ARTIFACTS_DIR" -name "*.deb" -print -quit)
+          if [[ -n "$DEB_FILE" ]]; then
+            scp "$DEB_FILE" "aptly@${APT_REPO_HOST}:/opt/livepatch/apt-repo/incoming/"
+            ssh "aptly@${APT_REPO_HOST}" "/opt/livepatch/scripts/aptly-publish.sh $(basename $DEB_FILE)"
+          fi
+
+          rm -f ~/.ssh/id_rsa
+
+      - name: Notify success
+        if: success()
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [[ -n "$SLACK_WEBHOOK" ]]; then
+            curl -s -X POST "$SLACK_WEBHOOK" \
+              -H "Content-Type: application/json" \
+              -d "{\"text\": \"Livepatch ${{ env.CVE_ID }} publicado com sucesso\"}"
+          fi

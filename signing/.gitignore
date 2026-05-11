@@ -1,0 +1,4 @@
+# NUNCA commitar chaves privadas
+keys/*.priv
+keys/*.pem
+keys/*.key

@@ -1,0 +1,97 @@
+# Alertmanager configuration para notificações de livepatch
+# Copie para /etc/alertmanager/alertmanager.yml
+
+global:
+  resolve_timeout: 5m
+
+  # SMTP (descomente e configure para email)
+  # smtp_smarthost: 'smtp.internal:587'
+  # smtp_from: 'livepatch-alerts@internal'
+  # smtp_auth_username: 'alerts'
+  # smtp_auth_password: 'password'
+  # smtp_require_tls: true
+
+templates:
+  - "/etc/alertmanager/templates/*.tmpl"
+
+route:
+  receiver: "default"
+  group_by: ["alertname", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+  routes:
+    # Alertas críticos: notificar imediatamente
+    - match:
+        severity: critical
+      receiver: "critical-alerts"
+      group_wait: 10s
+      repeat_interval: 1h
+      continue: true
+
+    # Alertas de deploy/rollback
+    - match:
+        alertname: LivepatchDeployFailed
+      receiver: "deploy-alerts"
+      group_wait: 0s
+      repeat_interval: 30m
+
+    # Alertas de cobertura
+    - match:
+        alertname: LivepatchCoveragelow
+      receiver: "coverage-alerts"
+      repeat_interval: 24h
+
+receivers:
+  - name: "default"
+    # Slack (descomente e configure)
+    # slack_configs:
+    #   - api_url: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+    #     channel: "#livepatch-alerts"
+    #     title: '{{ .GroupLabels.alertname }}'
+    #     text: '{{ range .Alerts }}{{ .Annotations.summary }}{{ end }}'
+    #     send_resolved: true
+
+  - name: "critical-alerts"
+    # Slack com menção ao time
+    # slack_configs:
+    #   - api_url: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+    #     channel: "#livepatch-critical"
+    #     title: 'CRITICAL: {{ .GroupLabels.alertname }}'
+    #     text: '<!channel> {{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+    #     send_resolved: true
+
+    # PagerDuty (descomente e configure)
+    # pagerduty_configs:
+    #   - routing_key: "your-pagerduty-integration-key"
+    #     severity: '{{ .CommonLabels.severity }}'
+
+    # Webhook genérico
+    webhook_configs:
+      - url: "http://localhost:9095/webhook/critical"
+        send_resolved: true
+
+  - name: "deploy-alerts"
+    webhook_configs:
+      - url: "http://localhost:9095/webhook/deploy"
+        send_resolved: true
+
+  - name: "coverage-alerts"
+    webhook_configs:
+      - url: "http://localhost:9095/webhook/coverage"
+        send_resolved: true
+
+inhibit_rules:
+  # Se o kernel não suporta livepatch, não alertar sobre patches ausentes
+  - source_match:
+      alertname: LivepatchKernelUnsupported
+    target_match:
+      alertname: LivepatchNotEnabled
+    equal: ["instance"]
+
+  - source_match:
+      alertname: LivepatchKernelUnsupported
+    target_match:
+      alertname: LivepatchLoadedCountZero
+    equal: ["instance"]

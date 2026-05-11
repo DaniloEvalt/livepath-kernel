@@ -1,0 +1,279 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": "-- Grafana --",
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Visão geral dos livepatches aplicados na fleet",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "title": "Fleet Livepatch Overview",
+      "type": "row",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "collapsed": false
+    },
+    {
+      "title": "Hosts com Livepatch Aplicado",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
+      "datasource": { "type": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 50 },
+              { "color": "green", "value": 90 }
+            ]
+          },
+          "unit": "percent"
+        }
+      },
+      "targets": [
+        {
+          "expr": "100 * count(livepatch_applied == 1) / count(livepatch_kernel_supported == 1)",
+          "legendFormat": "Cobertura",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Total de Hosts Monitorados",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
+      "datasource": { "type": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "blue" }
+        }
+      },
+      "targets": [
+        {
+          "expr": "count(livepatch_kernel_supported)",
+          "legendFormat": "Hosts",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Hosts com Patches Carregados",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
+      "datasource": { "type": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "green" }
+        }
+      },
+      "targets": [
+        {
+          "expr": "count(livepatch_loaded_count > 0)",
+          "legendFormat": "Com patches",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Hosts sem Suporte",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+      "datasource": { "type": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "orange" }
+        }
+      },
+      "targets": [
+        {
+          "expr": "count(livepatch_kernel_supported == 0)",
+          "legendFormat": "Sem suporte",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Cobertura de Livepatch por Fase de Rollout",
+      "type": "bargauge",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 50 },
+              { "color": "green", "value": 90 }
+            ]
+          },
+          "unit": "percent",
+          "max": 100
+        }
+      },
+      "targets": [
+        {
+          "expr": "100 * count by (rollout_phase) (livepatch_applied == 1) / count by (rollout_phase) (livepatch_kernel_supported == 1)",
+          "legendFormat": "{{ rollout_phase }}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Distribuição de Versões de Kernel",
+      "type": "piechart",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus" },
+      "targets": [
+        {
+          "expr": "count by (kernel) (livepatch_applied)",
+          "legendFormat": "{{ kernel }}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Patches por CVE",
+      "type": "row",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 },
+      "collapsed": false
+    },
+    {
+      "title": "Hosts por CVE Aplicado",
+      "type": "table",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 14 },
+      "datasource": { "type": "prometheus" },
+      "targets": [
+        {
+          "expr": "count by (cve) (livepatch_applied == 1)",
+          "legendFormat": "",
+          "refId": "A",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "cve": "CVE",
+              "Value": "Hosts Aplicados"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "Saúde do Sistema",
+      "type": "row",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+      "collapsed": false
+    },
+    {
+      "title": "CPU Médio da Fleet",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
+      "datasource": { "type": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      },
+      "targets": [
+        {
+          "expr": "100 - (avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)",
+          "legendFormat": "CPU Utilization",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Memória Livre Média",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
+      "datasource": { "type": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "targets": [
+        {
+          "expr": "avg(node_memory_MemAvailable_bytes)",
+          "legendFormat": "Memória Disponível (média)",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Alertas Ativos",
+      "type": "alertlist",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 31 },
+      "options": {
+        "showOptions": "current",
+        "maxItems": 20,
+        "sortOrder": 1,
+        "dashboardAlerts": false,
+        "alertName": "Livepatch",
+        "stateFilter": {
+          "firing": true,
+          "pending": true,
+          "noData": false,
+          "normal": false
+        }
+      }
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 38,
+  "tags": ["livepatch", "kernel", "security"],
+  "templating": {
+    "list": [
+      {
+        "current": {},
+        "datasource": { "type": "prometheus" },
+        "definition": "label_values(livepatch_applied, cve)",
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "name": "cve",
+        "query": "label_values(livepatch_applied, cve)",
+        "refresh": 2,
+        "type": "query"
+      },
+      {
+        "current": {},
+        "datasource": { "type": "prometheus" },
+        "definition": "label_values(livepatch_applied, rollout_phase)",
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "name": "phase",
+        "query": "label_values(livepatch_applied, rollout_phase)",
+        "refresh": 2,
+        "type": "query"
+      }
+    ]
+  },
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Livepatch - Visão Geral da Fleet",
+  "uid": "livepatch-overview",
+  "version": 1
+}
